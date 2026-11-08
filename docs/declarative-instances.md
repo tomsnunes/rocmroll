@@ -99,7 +99,7 @@ spec:
 
   comfyui:
     repo: https://github.com/Comfy-Org/ComfyUI.git
-    ref: v0.42.1
+    ref: v0.44.0
 
   modelPaths:
     source: overlay
@@ -201,7 +201,7 @@ Plan: rocm-stable
 
   UPDATE    comfyui.source
             Current ref: master
-            Desired ref: v0.42.1
+            Desired ref: v0.44.0
 
   NOOP      environment
             Python environment present.
