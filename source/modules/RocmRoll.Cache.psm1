@@ -8,9 +8,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Global
 
 function Get-CacheSummary {
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $result = @{}
     foreach ($folder in @('downloads', 'pip', 'wheelhouse', 'git', 'checksums')) {
@@ -34,7 +34,6 @@ function Get-CacheSummary {
 }
 
 function Remove-PartialDownloads {
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $partials = @(Get-ChildItem $cfg.DownloadsFolder -Recurse -Filter '*.partial' -ErrorAction SilentlyContinue)
     foreach ($f in $partials) {
@@ -45,7 +44,6 @@ function Remove-PartialDownloads {
 }
 
 function Remove-TempFolder {
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     if (Test-Path $cfg.TempFolder) {
         Remove-Item $cfg.TempFolder -Recurse -Force
@@ -57,7 +55,6 @@ function Remove-TempFolder {
 
 function Remove-OldCacheFiles {
     param([int]$OlderThanDays = 30)
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $cutoff = (Get-Date).AddDays(-$OlderThanDays)
     $count  = 0
@@ -72,7 +69,6 @@ function Remove-OldCacheFiles {
 }
 
 function Remove-AllCache {
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $fileCount = 0
 
@@ -95,7 +91,6 @@ function Remove-AllCache {
 }
 
 function Invoke-CacheVerify {
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $checks = @()
     $checksumDir = $cfg.ChecksumsFolder

@@ -108,7 +108,7 @@ function Resolve-RocmRollInstanceDefinitionPath {
             Write-Host '  ERROR  Provide --file PATH or --name NAME (overlays\NAME\NAME.yaml).' -ForegroundColor Red
         }
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 
     return $path
@@ -158,14 +158,14 @@ function Invoke-RocmRollApplyCommand {
             Write-Host ''
             Write-Host "  ERROR  Plan file not found: $($Context.PlanFile)" -ForegroundColor Red
             Write-Host ''
-            exit 1
+            throw 'ROCMROLL-CMD-SHOWN'
         }
         $savedPlanJson = Get-Content -LiteralPath $Context.PlanFile -Raw -Encoding UTF8 | ConvertFrom-Json
         if ([string]$savedPlanJson.instance -ne $definition.Name) {
             Write-Host ''
             Write-Host "  ERROR  Plan file '$($Context.PlanFile)' was generated for instance '$($savedPlanJson.instance)', not '$($definition.Name)'." -ForegroundColor Red
             Write-Host ''
-            exit 1
+            throw 'ROCMROLL-CMD-SHOWN'
         }
         $plan = [pscustomobject]@{
             ApiVersion = [string]$savedPlanJson.apiVersion
@@ -212,7 +212,7 @@ function Invoke-RocmRollDestroyCommand {
     if ($Context.FlagDryRun) { return }
 
     $result = Invoke-InstanceDestroy -Definition $definition -Plan $plan -AutoApprove:$Context.FlagAutoApprove
-    if ($result.Cancelled) { exit 1 }
+    if ($result.Cancelled) { throw 'ROCMROLL-CMD-CANCELLED' }
 }
 
 function Invoke-RocmRollImportCommand {
@@ -227,7 +227,7 @@ function Invoke-RocmRollImportCommand {
         Write-Host "  ERROR  Definition file already exists: $targetPath" -ForegroundColor Red
         Write-Host '  Use --force to overwrite, or --output PATH to write elsewhere.' -ForegroundColor DarkGray
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 
     try {
@@ -236,7 +236,7 @@ function Invoke-RocmRollImportCommand {
         Write-Host ''
         Write-Host "  ERROR  $($_.Exception.Message)" -ForegroundColor Red
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 
     Write-Host ''
@@ -310,7 +310,7 @@ function Invoke-RocmRollDoctorCommand {
         Write-Host ''
         Write-Host '  ERROR  --rocm and --comfyui doctor scopes require --instance NAME.' -ForegroundColor Red
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 
     if ($Context.FlagRocm) {
@@ -320,7 +320,7 @@ function Invoke-RocmRollDoctorCommand {
         if (-not $state) {
             Write-Host '  Instance state not found.' -ForegroundColor Red
             Write-Host ''
-            exit 1
+            throw 'ROCMROLL-CMD-SHOWN'
         }
         Show-RocmRollInstanceRocmInfo -InstanceState $state
         Write-Host ''
@@ -566,7 +566,7 @@ function Invoke-RocmRollInstanceLaunchCommand {
             Write-Host '  No ready instances found.' -ForegroundColor Red
             Write-Host '  Run: rocmroll instance install --name NAME' -ForegroundColor DarkGray
             Write-Host ''
-            exit 1
+            throw 'ROCMROLL-CMD-SHOWN'
         }
 
         if ($instances.Count -eq 1) {
@@ -748,7 +748,7 @@ function Invoke-RocmRollComfyUiCommand {
                 Write-Host ''
                 Write-Host '  ERROR  Choose only one of --list, --install, --update, or --add URL.' -ForegroundColor Red
                 Write-Host ''
-                exit 1
+                throw 'ROCMROLL-CMD-SHOWN'
             }
 
             $action = if ($actions.Count -eq 0) { 'list' } else { $actions[0] }
@@ -780,7 +780,7 @@ function Invoke-RocmRollComfyUiCommand {
                 Write-Host ''
                 Write-Host "  ERROR  Instance '$($Context.InstanceName)' state not found." -ForegroundColor Red
                 Write-Host ''
-                exit 1
+                throw 'ROCMROLL-CMD-SHOWN'
             }
 
             $channel = if ($instState.PSObject.Properties['channel'] -and $instState.channel) { [string]$instState.channel } else { 'stable' }
@@ -822,7 +822,7 @@ function Invoke-RocmRollComfyUiCommand {
                     Write-Host ''
                     Write-Host '  Commit, stash, or remove those changes before updating.' -ForegroundColor DarkGray
                     Write-Host ''
-                    exit 1
+                    throw 'ROCMROLL-CMD-SHOWN'
                 }
 
                 Write-Host ''
@@ -832,7 +832,7 @@ function Invoke-RocmRollComfyUiCommand {
                 if ($restore -notmatch '^[yY]') {
                     Write-Host '  Update cancelled.' -ForegroundColor Yellow
                     Write-Host ''
-                    exit 1
+                    throw 'ROCMROLL-CMD-CANCELLED'
                 }
                 Restore-RocmRollGitFiles -RepositoryPath $instanceFolder -Paths $dirtyFiles
             }
@@ -1070,7 +1070,7 @@ function Invoke-RocmRollEnvCommand {
                 Write-Host ''
                 Write-Host "  ERROR  Environment '$($Context.EnvName)' state not found." -ForegroundColor Red
                 Write-Host ''
-                exit 1
+                throw 'ROCMROLL-CMD-SHOWN'
             }
 
             $ok = Test-EnvironmentIntegrity -Name $Context.EnvName
@@ -1113,7 +1113,7 @@ function Invoke-RocmRollEnvCommand {
             if ($confirm -cne 'YES') {
                 Write-Host '  Aborted.' -ForegroundColor Yellow
                 Write-Host ''
-                exit 1
+                throw 'ROCMROLL-CMD-CANCELLED'
             }
 
             Remove-FolderTree -Path $envFolder -ParentFolder $cfg.EnvironmentsFolder -Description 'environment'
@@ -1152,7 +1152,7 @@ function Invoke-RocmRollProfileCommand {
                 Write-Host ''
                 Write-Host "  ERROR  Instance '$($Context.InstanceName)' state not found." -ForegroundColor Red
                 Write-Host ''
-                exit 1
+                throw 'ROCMROLL-CMD-SHOWN'
             }
 
             $channel = if ($state.PSObject.Properties['channel'] -and $state.channel) { [string]$state.channel } else { 'stable' }
@@ -1161,7 +1161,7 @@ function Invoke-RocmRollProfileCommand {
                 Write-Host ''
                 Write-Host "  ERROR  Instance '$($Context.InstanceName)' has no environment binding." -ForegroundColor Red
                 Write-Host ''
-                exit 1
+                throw 'ROCMROLL-CMD-SHOWN'
             }
 
             $envState = Get-EnvironmentState -Name $environment
@@ -1178,7 +1178,7 @@ function Invoke-RocmRollProfileCommand {
                     Write-Host "  ERROR  Unknown profile: '$($Context.ProfileName)'" -ForegroundColor Red
                     Write-Host "  Run 'rocmroll profile list' to see available profiles." -ForegroundColor DarkGray
                     Write-Host ''
-                    exit 1
+                    throw 'ROCMROLL-CMD-SHOWN'
                 }
                 $Context.ProfileName
             } else {
@@ -1277,7 +1277,7 @@ function Invoke-RocmRollWorkspaceCommand {
                     Write-Host ''
                     Write-Host '  No workspaces found. Run: rocmroll workspace create --name NAME' -ForegroundColor Yellow
                     Write-Host ''
-                    exit 1
+                    throw 'ROCMROLL-CMD-SHOWN'
                 }
                 if ($all.Count -eq 1) {
                     $workspaceName = $all[0].Name

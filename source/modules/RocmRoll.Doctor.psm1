@@ -7,6 +7,11 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')   -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')    -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Hardware.psm1') -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')
+
 function Get-DoctorPropertyValue {
     param(
         [object]$InputObject,
@@ -26,9 +31,6 @@ function Get-DoctorPropertyValue {
 
 function Get-CachedDoctorGpu {
     param([string]$InstanceName = '')
-
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1') -Force -Global
 
     $cfg = Get-Config
     $candidateGpuStates = @()
@@ -91,11 +93,6 @@ function Invoke-Doctor {
         [switch]$SystemOnly,
         [switch]$JsonOutput
     )
-
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')      -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Hardware.psm1')    -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')       -Force -Global
 
     $cfg     = Get-Config
     $results = [ordered]@{ passed=$true; checks=@() }
@@ -166,7 +163,7 @@ function Invoke-Doctor {
 
     # --- Instance checks ---
     if ($InstanceName -and -not $GpuOnly -and -not $CacheOnly -and -not $SystemOnly) {
-        Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Validation.psm1') -Force
+        Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Validation.psm1') -Global
         if (-not $JsonOutput) { Write-Host "`n[Instance: $InstanceName]" -ForegroundColor White }
         $valResult = Invoke-ValidateInstance -InstanceName $InstanceName
         foreach ($c in $valResult.checks) {
@@ -181,7 +178,7 @@ function Invoke-Doctor {
 
     # --- Cache checks ---
     if (-not $SystemOnly -and -not $GpuOnly) {
-        Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Cache.psm1') -Force
+        Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Cache.psm1') -Global
         if (-not $JsonOutput) { Write-Host "`n[Cache]" -ForegroundColor White }
         $summary = Get-CacheSummary
         foreach ($k in $summary.Keys) {

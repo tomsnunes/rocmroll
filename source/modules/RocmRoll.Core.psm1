@@ -7,7 +7,24 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Packages.psm1') -Force -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')      -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')     -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.UI.psm1')          -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Locking.psm1')     -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Download.psm1')    -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Runtime.psm1')     -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Environment.psm1') -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Hardware.psm1')    -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Rocm.psm1')        -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.ComfyUI.psm1')     -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.ModelPaths.psm1')  -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.CustomNodes.psm1') -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Packages.psm1')    -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Launcher.psm1')    -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')       -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Validation.psm1')  -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.ComfyDesktop.psm1') -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.ComfyPatch.psm1')  -Global
 
 function Get-CachedGpuForInstall {
     param([string]$EnvironmentName)
@@ -50,26 +67,6 @@ function Invoke-FullInstall {
         [switch]$SharedWorkflows,
         [switch]$IsUpdate
     )
-
-    # Load all modules
-    $modDir = $PSScriptRoot
-    Import-Module (Join-Path $modDir 'RocmRoll.Config.psm1')      -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Logging.psm1')     -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.UI.psm1')          -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Locking.psm1')     -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Download.psm1')    -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Runtime.psm1')     -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Environment.psm1') -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Hardware.psm1')    -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Rocm.psm1')        -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.ComfyUI.psm1')     -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.ModelPaths.psm1')  -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.CustomNodes.psm1') -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Packages.psm1')    -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Launcher.psm1')     -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.State.psm1')        -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.Validation.psm1')   -Force -Global
-    Import-Module (Join-Path $modDir 'RocmRoll.ComfyDesktop.psm1') -Force -Global
 
     $cfg = Get-Config
     $now = (Get-Date).ToString('yyyy-MM-dd_HHmmss')
@@ -244,12 +241,10 @@ function Invoke-FullInstall {
         # Step 9 - ROCm performance packages (triton, sageattention+patches, bitsandbytes, flash-attn)
         Write-Step "Installing ROCm performance packages"
         Write-StepInfo "Package profile: $PackageProfile"
-        Import-Module (Join-Path $modDir 'RocmRoll.Packages.psm1') -Force -Global
         Invoke-InstallPackageProfile -ProfileName $PackageProfile -EnvironmentName $envName -GfxVersion $gpu.gfx
         Write-StepOk "Performance packages installed"
 
         # Apply ComfyUI source patches (non-fatal: patch failures log warnings and do not abort install)
-        Import-Module (Join-Path $modDir 'RocmRoll.ComfyPatch.psm1') -Force -Global
         try {
             Invoke-ApplyAllComfyPatches -InstanceName $InstanceName -GfxOverride $gpu.gfx
         } catch {
@@ -286,7 +281,7 @@ function Invoke-FullInstall {
             Set-InstanceComfyDesktopId -Name $InstanceName -ComfyDesktopId $desktopId
         }
 
-        # Step 9 - Validation
+        # Step 10 - Validation
         Write-Step "Running validation"
         $val = Invoke-ValidateInstance -InstanceName $InstanceName
         if ($val.passed) {
