@@ -29,6 +29,7 @@
     "--use-ck-attention",
     "--enable-manager",
     "--enable-manager-legacy-ui",
+    "--fast-disk",
     "--enable-dynamic-vram"
   ],
   "legacyGpuOverrides": {
