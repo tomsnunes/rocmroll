@@ -65,7 +65,8 @@ function Invoke-FullInstall {
         [string]$CustomNodeSet    = '',
         [switch]$Force,
         [switch]$SharedWorkflows,
-        [switch]$IsUpdate
+        [switch]$IsUpdate,
+        [switch]$Upgrade
     )
 
     $cfg = Get-Config
@@ -218,7 +219,7 @@ function Invoke-FullInstall {
             Write-StepInfo "Source: AMD ROCm $($channelCfg.rocm.version) direct URLs"
         }
         Invoke-InstallRocm -EnvironmentName $envName -RocmIndex $gpu.rocmIndex -DeviceChip $gpu.multiArchChip `
-            -RocmProfile $channelCfg.rocm -Channel $Channel -PythonVersion $PythonVersion
+            -RocmProfile $channelCfg.rocm -Channel $Channel -PythonVersion $PythonVersion -Upgrade:$Upgrade
         Write-StepOk "torch installed and validated"
 
         # Step 7 - ComfyUI

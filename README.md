@@ -258,6 +258,28 @@ Stable currently installs:
 
 `legacy` and `legacy-staging` keep the older per-GPU-family index scheme (`v2`/`v2-staging` plus a `rocmIndex` folder such as `gfx110X-all`), installing generic `torch`, `torchvision`, `torchaudio`, and `rocm[libraries,devel]`. They exist as a fallback for GPUs not yet published on the multi-arch indexes and for anyone who needs the previous behavior.
 
+### Updating Versus Repairing ROCm And PyTorch
+
+`instance update` and `instance repair` are separate commands with separate code paths.
+
+| Command | What it does to ROCm/PyTorch |
+| --- | --- |
+| `instance update` | Moves forward. Follows the channel: on `preview`, `nightly`, `next`, `legacy`, and `legacy-staging` it upgrades to the newest builds on the index; on `stable` it keeps the pinned versions from `channels.json` and only changes them when a new ROCmRoll release ships new pins |
+| `instance repair --rocm` | Rebuilds at the versions already installed. It never moves to a newer build |
+
+```powershell
+# Move a next/nightly/preview instance to the newest ROCm and PyTorch builds
+.\rocmroll.bat instance update --name rocm-next --rocm
+
+# Reinstall at the current versions (does not upgrade)
+.\rocmroll.bat instance repair --name rocm-next --rocm
+```
+
+- Only channels that install unpinned packages from a moving index and declare no target versions are upgraded. `stable` installs fixed direct URLs and is never moved by `instance update` itself.
+- `instance update --rocm` runs pip with `--upgrade` for `torch`, `torchvision`, and `torchaudio`; torch pins its exact `rocm` build, so the ROCm packages follow it.
+- Without a scope, `instance update` updates everything: ROCm/PyTorch as above, the environment, and the ComfyUI checkout. `--environment` updates pip, setuptools, and wheel only; `--comfyui` updates the ComfyUI checkout to the channel ref (with the same prompts as `comfyui update`).
+- A newer torch can outgrow compiled packages such as sageattention or flash-attn. If ComfyUI misbehaves after an update, run `instance repair --name NAME --all`.
+
 ### Automatic Channel Switching
 
 Channel switching is manifest-driven through two optional per-family flags in `source\manifests\rocm-architectures.json` (absent means supported):
@@ -630,6 +652,7 @@ Common command-specific options:
 .\rocmroll.bat instance update --name rocm-stable
 .\rocmroll.bat instance update --name rocm-stable --comfyui
 .\rocmroll.bat instance update --name rocm-stable --force
+.\rocmroll.bat instance update --name rocm-next --rocm
 .\rocmroll.bat instance repair --name rocm-stable --patches
 
 # Diagnostics
