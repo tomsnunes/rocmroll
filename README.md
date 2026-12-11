@@ -239,7 +239,7 @@ Channels are defined in `source\manifests\channels.json`.
 
 | Channel | ComfyUI ref | ROCm source | Default profile | Notes |
 | --- | --- | --- | --- | --- |
-| `stable` | `v0.44.0` | AMD ROCm 7.2.1 direct URLs | `stable` | Pinned ROCmRoll baseline; Python 3.12 required |
+| `stable` | `v0.48.0` | AMD ROCm 7.2.1 direct URLs | `stable` | Pinned ROCmRoll baseline; Python 3.12 required |
 | `preview` | `master` | `https://rocm.nightlies.amd.com/whl-multi-arch/` | `optimized` | AMD's unified multi-arch wheel index (promoted) |
 | `nightly` | `master` | `https://rocm.nightlies.amd.com/whl-staging-multi-arch/` | `optimized` | Staging multi-arch index; more volatile than preview |
 | `next` | `master` | `https://nightly.repo.amd.com/rocm/whl-next/` | `optimized` | AMD's newest multi-arch index; pre-release packages allowed, more cutting-edge and volatile than `nightly` |
@@ -711,14 +711,14 @@ Packages in the default `rocmroll` profile:
 
 Package patches live in `source\patches\sageattention\`.
 
-ComfyUI source patches live in `source\patches\comfyui\` and are managed with:
+ComfyUI source patches live in `source\patches\comfyui\`. The registry `source\manifests\comfyui-patches.json` decides which ones are available (`enabled`) and can skip a patch for ComfyUI versions that already include it (`fixedIn`) or predate it (`minComfyUI`); see [docs/architecture.md](docs/architecture.md#comfyui-source-patches). Manage them with:
 
 ```powershell
 .\rocmroll.bat patch list
 .\rocmroll.bat patch list --instance rocm-stable
 .\rocmroll.bat patch apply --instance rocm-stable
-.\rocmroll.bat patch apply --instance rocm-stable --patch-id 001-avoid-comfyui-crashes-dynamic-vram
-.\rocmroll.bat patch remove --instance rocm-stable --patch-id 001-avoid-comfyui-crashes-dynamic-vram
+.\rocmroll.bat patch apply --instance rocm-stable --patch-id 002-enable-pytorch-attention-vae-rdna4
+.\rocmroll.bat patch remove --instance rocm-stable --patch-id 002-enable-pytorch-attention-vae-rdna4
 ```
 
 ## Launch Behavior
