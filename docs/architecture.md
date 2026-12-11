@@ -408,7 +408,7 @@ Current `optional` nodes:
 
 Performance packages are defined in `source\manifests\package-profiles.json`. The full install applies the package profile chosen with `instance install --package-profile NAME` (default `rocmroll`; the choice is validated up front, recorded as `packageProfile` in instance state, and reused by later updates). The default profile currently contains:
 
-- `triton-windows==3.9.0.post30`
+- `triton-windows==3.8.0.post29`
 - `sageattention==1.0.6`
 - `bitsandbytes` from a release wheel URL, skipped on `gfx90X`, `gfx94X`, and `gfx950`
 - `flash-attn` from a release wheel URL

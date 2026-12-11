@@ -703,7 +703,7 @@ Available profiles: `base` (ComfyUI requirements only), `rocmroll` (default), `p
 
 Packages in the default `rocmroll` profile:
 
-- `triton-windows==3.9.0.post30`
+- `triton-windows==3.8.0.post29`
 - `sageattention` from a release wheel URL
 - `bitsandbytes` from a release wheel URL
 - `flash-attn` from a release wheel URL
