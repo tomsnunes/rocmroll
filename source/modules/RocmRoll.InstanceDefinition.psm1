@@ -213,10 +213,9 @@ function Get-InstanceDefinitionSnapshot {
         ConvertTo-InstanceDefinitionYaml the same way.
 
     .DESCRIPTION
-        spec.profile is always left empty ("") - the profile an instance was
-        installed/launched with is not persisted anywhere in instance state,
-        so it cannot be reliably recovered. An empty profile resolves to the
-        channel default, which is the closest safe guess.
+        spec.profile is the execution profile recorded in instance state
+        (set by 'profile apply' or 'instance install --profile'). It is empty
+        when none was chosen explicitly, which resolves to the channel default.
     #>
     param([Parameter(Mandatory)][string]$InstanceName)
 
@@ -258,7 +257,7 @@ function Get-InstanceDefinitionSnapshot {
         Name            = $InstanceName
         Channel         = $channel
         PythonVersion   = $pythonVersion
-        Profile         = ''
+        Profile         = $(if ($state.PSObject.Properties['executionProfile'] -and $state.executionProfile) { [string]$state.executionProfile } else { '' })
         Gfx             = $gfx
         SharedWorkflows = $sharedWorkflows
         ComfyUI         = @{ Repo = $comfyRepo; Ref = $comfyRef }

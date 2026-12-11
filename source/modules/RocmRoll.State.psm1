@@ -160,7 +160,8 @@ function Set-InstanceState {
         [hashtable]$Paths = @{},
         [string[]]$CustomNodes = @(),
         [string]$PackageProfile = '',
-        [string]$CustomNodeSet = ''
+        [string]$CustomNodeSet = '',
+        [string]$ExecutionProfile = ''
     )
     $cfg = Get-Config
     $filePath = Join-Path $cfg.InstanceStateFolder "instance-$Name.json"
@@ -170,6 +171,7 @@ function Set-InstanceState {
         channel     = $Channel
         packageProfile = $PackageProfile
         customNodeSet  = $CustomNodeSet
+        executionProfile = $ExecutionProfile
         path        = $Path
         environment = $Environment
         comfyui     = $ComfyUI
@@ -190,9 +192,48 @@ function Set-InstanceState {
             $prop = $existing.PSObject.Properties[$carryKey]
             if ($prop -and $null -ne $prop.Value) { $state[$carryKey] = $prop.Value }
         }
+
+        # The execution (launch) profile chosen with 'profile apply' / 'instance install --profile'
+        # is kept unless this call names a new one, so update and repair don't reset it to the
+        # channel default.
+        if (-not $ExecutionProfile) {
+            $profileProp = $existing.PSObject.Properties['executionProfile']
+            if ($profileProp -and $profileProp.Value) { $state['executionProfile'] = [string]$profileProp.Value }
+        }
     }
 
     Write-StateFile -Path $filePath -State $state
+}
+
+function Get-InstanceExecutionProfile {
+    <#
+    Returns the execution (launch) profile recorded for an instance, or '' when none was
+    chosen explicitly (the channel default applies).
+    #>
+    param([string]$Name)
+    $state = Get-InstanceState -Name $Name
+    if ($state -and $state.PSObject.Properties['executionProfile'] -and $state.executionProfile) {
+        return [string]$state.executionProfile
+    }
+    return ''
+}
+
+function Set-InstanceExecutionProfile {
+    <#
+    Patches only the executionProfile field of an existing instance state file. An empty value
+    clears the recorded profile so the channel default applies again.
+    #>
+    param(
+        [string]$Name,
+        [string]$ExecutionProfile = ''
+    )
+    $cfg      = Get-Config
+    $filePath = Join-Path $cfg.InstanceStateFolder "instance-$Name.json"
+    $existing = Read-StateFile -Path $filePath
+    if (-not $existing) { throw "ROCMROLL-STATE-001: Instance state not found for '$Name'" }
+    $ht = ConvertTo-StateHashtable -InputObject $existing
+    $ht['executionProfile'] = $ExecutionProfile
+    Write-StateFile -Path $filePath -State $ht
 }
 
 function Set-InstanceComfyDesktopId {
@@ -321,6 +362,7 @@ Export-ModuleMember -Function Get-StateFilePath, Read-StateFile, Write-StateFile
     Get-RuntimeState, Set-RuntimeState,
     Get-EnvironmentState, Set-EnvironmentState,
     Get-InstanceState, Set-InstanceState, Set-InstanceComfyDesktopId,
+    Get-InstanceExecutionProfile, Set-InstanceExecutionProfile,
     Set-InstanceManagedFile, Get-InstanceManagedFile,
     Set-InstanceDefinitionRecord, Set-InstanceLastPlan,
     Get-GlobalState, Set-GlobalState

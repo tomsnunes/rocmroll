@@ -97,7 +97,13 @@ Use stable for day-to-day work. Use nightly if you want the latest features and 
 .\rocmroll.bat instance update --name rocm-stable
 ```
 
-This re-runs the full install with `--force`, pulling the latest packages defined by the channel manifest.
+This moves the instance forward along its channel. On `preview`, `nightly`, and `next` (and the legacy channels) ROCm and PyTorch are upgraded to the newest builds on the channel index. On `stable` they stay at the versions pinned in the channel manifest, which only change when a new ROCmRoll release ships new pins. To update only ROCm/PyTorch, add `--rocm`:
+
+```powershell
+.\rocmroll.bat instance update --name rocm-next --rocm
+```
+
+`instance repair` is the separate command for fixing a broken instance; it reinstalls at the versions already installed and never upgrades.
 
 ### How do I update only the custom nodes?
 

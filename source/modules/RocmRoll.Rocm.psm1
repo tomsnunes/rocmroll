@@ -134,7 +134,8 @@ function New-RocmIndexPipArgs {
         [hashtable]$Config,
         [string]$IndexUrl,
         [switch]$UseWheelhouse,
-        [string]$WheelhouseFolder = ''
+        [string]$WheelhouseFolder = '',
+        [switch]$Upgrade
     )
 
     $pipArgs = @(
@@ -142,10 +143,27 @@ function New-RocmIndexPipArgs {
         '--index-url', $IndexUrl,
         '--cache-dir', $Config.PipCacheFolder
     )
+    if ($Upgrade) { $pipArgs += '--upgrade' }
     if ($UseWheelhouse -and $WheelhouseFolder) {
         $pipArgs += @('--find-links', $WheelhouseFolder)
     }
     return $pipArgs
+}
+
+function Test-RocmProfileFloating {
+    # A channel "floats" when it installs unpinned packages from a moving index and declares no
+    # target versions. Only floating channels can be upgraded; pinned channels (stable) only change
+    # when the manifest pins change.
+    param(
+        [object]$RocmProfile,
+        [string]$Source
+    )
+
+    if ($Source -notin @('index', 'multiArch')) { return $false }
+    foreach ($property in @('version', 'torchVersion', 'torchvisionVersion', 'torchaudioVersion')) {
+        if ([string](Get-RocmObjectValue -InputObject $RocmProfile -PropertyName $property -DefaultValue '')) { return $false }
+    }
+    return $true
 }
 
 function Resolve-RocmInstallPlan {
@@ -156,7 +174,8 @@ function Resolve-RocmInstallPlan {
         [string]$PythonVersion = '',
         [switch]$AllowPreRelease,
         [switch]$UseWheelhouse,
-        [string]$WheelhouseFolder = ''
+        [string]$WheelhouseFolder = '',
+        [switch]$Upgrade
     )
 
     Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
@@ -185,6 +204,7 @@ function Resolve-RocmInstallPlan {
 
         return [pscustomobject][ordered]@{
             source             = 'directUrls'
+            floating           = $false
             rocmIndex          = $RocmIndex
             indexUrl           = ''
             allowPreRelease    = $false
@@ -220,7 +240,8 @@ function Resolve-RocmInstallPlan {
         $effectiveAllowTorchPreRelease = $profileAllowTorchPreRelease -or [bool]$AllowPreRelease
         $effectiveAllowRocmPreRelease  = $profileAllowRocmPreRelease  -or [bool]$AllowPreRelease
 
-        $torchArgs = @(New-RocmIndexPipArgs -Config $cfg -IndexUrl $indexUrl -UseWheelhouse:$UseWheelhouse -WheelhouseFolder $WheelhouseFolder)
+        $floating  = Test-RocmProfileFloating -RocmProfile $RocmProfile -Source 'multiArch'
+        $torchArgs = @(New-RocmIndexPipArgs -Config $cfg -IndexUrl $indexUrl -UseWheelhouse:$UseWheelhouse -WheelhouseFolder $WheelhouseFolder -Upgrade:($Upgrade -and $floating))
         $rocmArgs  = @(New-RocmIndexPipArgs -Config $cfg -IndexUrl $indexUrl -UseWheelhouse:$UseWheelhouse -WheelhouseFolder $WheelhouseFolder)
         if ($effectiveAllowTorchPreRelease) { $torchArgs += '--pre' }
         if ($effectiveAllowRocmPreRelease)  { $rocmArgs  += '--pre' }
@@ -229,6 +250,7 @@ function Resolve-RocmInstallPlan {
 
         return [pscustomobject][ordered]@{
             source               = 'multiArch'
+            floating             = $floating
             rocmIndex            = $RocmIndex
             deviceChip           = $DeviceChip
             indexUrl             = $indexUrl
@@ -268,7 +290,8 @@ function Resolve-RocmInstallPlan {
     $effectiveAllowTorchPreRelease = $profileAllowTorchPreRelease -or [bool]$AllowPreRelease
     $effectiveAllowRocmPreRelease  = $profileAllowRocmPreRelease  -or [bool]$AllowPreRelease
 
-    $torchArgs = @(New-RocmIndexPipArgs -Config $cfg -IndexUrl $indexUrl -UseWheelhouse:$UseWheelhouse -WheelhouseFolder $WheelhouseFolder)
+    $floating  = Test-RocmProfileFloating -RocmProfile $RocmProfile -Source 'index'
+    $torchArgs = @(New-RocmIndexPipArgs -Config $cfg -IndexUrl $indexUrl -UseWheelhouse:$UseWheelhouse -WheelhouseFolder $WheelhouseFolder -Upgrade:($Upgrade -and $floating))
     $rocmArgs  = @(New-RocmIndexPipArgs -Config $cfg -IndexUrl $indexUrl -UseWheelhouse:$UseWheelhouse -WheelhouseFolder $WheelhouseFolder)
     if ($effectiveAllowTorchPreRelease) { $torchArgs += '--pre' }
     if ($effectiveAllowRocmPreRelease)  { $rocmArgs  += '--pre' }
@@ -277,6 +300,7 @@ function Resolve-RocmInstallPlan {
 
     return [pscustomobject][ordered]@{
         source               = 'index'
+        floating             = $floating
         rocmIndex            = $RocmIndex
         indexUrl             = $indexUrl
         allowPreRelease      = $effectiveAllowTorchPreRelease -or $effectiveAllowRocmPreRelease
@@ -377,7 +401,8 @@ function Invoke-InstallRocm {
         [string]$Channel = '',
         [string]$PythonVersion = '',
         [switch]$AllowPreRelease,
-        [switch]$Force
+        [switch]$Force,
+        [switch]$Upgrade
     )
 
     Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')      -Force -Global
@@ -412,9 +437,13 @@ function Invoke-InstallRocm {
 
     $installPlan = Resolve-RocmInstallPlan -RocmIndex $RocmIndex -DeviceChip $DeviceChip -RocmProfile $RocmProfile `
         -PythonVersion $stateRuntime -AllowPreRelease:$AllowPreRelease `
-        -UseWheelhouse:$useWheelhouse -WheelhouseFolder $wheelhouse
+        -UseWheelhouse:$useWheelhouse -WheelhouseFolder $wheelhouse -Upgrade:$Upgrade
 
-    if (-not $Force) {
+    # -Force (repair) reinstalls whatever versions are already installed. Only -Upgrade (instance update)
+    # asks pip for newer builds, and only for floating channels; pinned channels keep the normal
+    # "already matches the pins" shortcut so they move only when the manifest pins change.
+    $upgradeNow = $Upgrade -and $installPlan.floating
+    if (-not $Force -and -not $upgradeNow) {
         $existingValidation = Invoke-ValidateRocm -EnvironmentName $EnvironmentName -RocmIndex $RocmIndex
         if ($existingValidation.passed) {
             $gpu = ConvertTo-StateHashtable -InputObject $(if ($existingState) { $existingState.gpu } else { $null })
@@ -469,6 +498,14 @@ function Invoke-InstallRocm {
     # --- Step 1: torch, torchvision, torchaudio ---
     if ($installPlan.torchArgs.Count -eq 0) {
         throw "ROCMROLL-ROCM-011: ROCm profile did not resolve any torch package arguments."
+    }
+
+    if ($Upgrade) {
+        if ($installPlan.floating) {
+            Write-LogInfo "Upgrading torch, torchvision and torchaudio to the newest builds on the channel index (their pinned ROCm packages follow)." -Comp 'RocmRoll.Rocm' -Op 'InstallTorch' -Inst $EnvironmentName
+        } else {
+            Write-LogInfo "Channel '$Channel' pins fixed ROCm/PyTorch versions; installing the pinned versions (they change only when ROCmRoll ships new pins)." -Comp 'RocmRoll.Rocm' -Op 'InstallTorch' -Inst $EnvironmentName
+        }
     }
 
     if ($installPlan.source -eq 'multiArch') {

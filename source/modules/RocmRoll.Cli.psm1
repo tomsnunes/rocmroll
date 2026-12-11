@@ -117,11 +117,11 @@ function Get-RocmRollCommandDefinitions {
                     $workspaceOpt
                     New-CliOption -Name 'force' -Desc 'Force update'
                 ) + @(
-                    New-CliOption -Name 'environment' -Desc 'Update environment'
-                    New-CliOption -Name 'rocm' -Desc 'Update ROCm'
-                    New-CliOption -Name 'comfyui' -Desc 'Update ComfyUI'
+                    New-CliOption -Name 'environment' -Desc 'Update pip, setuptools and wheel in the environment'
+                    New-CliOption -Name 'rocm' -Desc 'Update ROCm/PyTorch: newest builds on preview/nightly/next/legacy channels, pinned versions on stable'
+                    New-CliOption -Name 'comfyui' -Desc 'Update the ComfyUI checkout to the channel ref'
                     New-CliOption -Name 'all' -Desc 'Update all components'
-                )) -Examples @('rocmroll instance update --name rocm-stable') -Handler 'Invoke-RocmRollInstanceCommand'
+                )) -Examples @('rocmroll instance update --name rocm-stable', 'rocmroll instance update --name rocm-next --rocm') -Handler 'Invoke-RocmRollInstanceCommand'
                 remove = New-CliSubCommand -Name 'remove' -Synopsis 'Remove an instance or components' -Usage 'rocmroll instance remove --name NAME (--all|--environment|--rocm|--comfyui|--patches) [--force]' -Options (@(
                     $nameReq
                     $workspaceOpt

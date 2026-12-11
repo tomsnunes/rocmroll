@@ -266,7 +266,9 @@ function Invoke-RocmRollInstanceInstallCommand {
 
 function Invoke-RocmRollInstanceUpdateCommand {
     param([Parameter(Mandatory)][object]$Context)
-    Import-RocmRollCommandModules -ModulesDir $Context.ModulesDir -Names @('RocmRoll.State','RocmRoll.Repair','RocmRoll.Core')
+    # 'instance update' moves an instance forward and never calls the repair code path; rebuilding
+    # an instance at its current versions is 'instance repair'.
+    Import-RocmRollCommandModules -ModulesDir $Context.ModulesDir -Names @('RocmRoll.State','RocmRoll.Update','RocmRoll.Core')
 
     $scopes = @(Get-RocmRollInstanceComponentScopes -Context $Context)
     $updateAll = ($Context.ComponentScopes -contains 'all') -or ($scopes.Count -eq 0) -or
@@ -275,15 +277,15 @@ function Invoke-RocmRollInstanceUpdateCommand {
     if ($updateAll) {
         $defaults = Get-RocmRollUpdateDefaults -InstanceName $Context.InstanceName
         Invoke-FullInstall -InstanceName $Context.InstanceName -Channel $defaults.Channel `
-            -PythonVersion $defaults.PythonVersion -Force:$Context.FlagForce -IsUpdate
+            -PythonVersion $defaults.PythonVersion -Force:$Context.FlagForce -IsUpdate -Upgrade
         return
     }
 
     foreach ($scope in $scopes) {
         switch ($scope) {
-            'environment' { Invoke-RepairComponent -InstanceName $Context.InstanceName -Component 'python-env' }
-            'rocm'        { Invoke-RepairComponent -InstanceName $Context.InstanceName -Component 'rocm' }
-            'comfyui'     { Invoke-RepairComponent -InstanceName $Context.InstanceName -Component 'comfyui' }
+            'environment' { Invoke-UpdateEnvironment -InstanceName $Context.InstanceName }
+            'rocm'        { Invoke-UpdateRocm -InstanceName $Context.InstanceName }
+            'comfyui'     { Invoke-RocmRollComfyUiUpdate -Context $Context }
         }
     }
 }
@@ -711,6 +713,109 @@ function Restore-RocmRollGitFiles {
     }
 }
 
+function Invoke-RocmRollComfyUiUpdate {
+    param([Parameter(Mandatory)][object]$Context)
+    Import-RocmRollCommandModules -ModulesDir $Context.ModulesDir -Names @(
+        'RocmRoll.State','RocmRoll.ComfyUI','RocmRoll.ModelPaths','RocmRoll.CustomNodes',
+        'RocmRoll.ComfyPatch','RocmRoll.Utilities','RocmRoll.Logging'
+    )
+    $cfg = Get-Config
+    $instState = Get-InstanceState -Name $Context.InstanceName
+    $envName = if ($instState -and $instState.environment) {
+        $instState.environment
+    } else {
+        "$($Context.InstanceName)-py$($Context.PythonVersion.Replace('.','').Substring(0,3))"
+    }
+
+    if (-not $instState) {
+        Write-Host ''
+        Write-Host "  ERROR  Instance '$($Context.InstanceName)' state not found." -ForegroundColor Red
+        Write-Host ''
+        throw 'ROCMROLL-CMD-SHOWN'
+    }
+
+    $channel = if ($instState.PSObject.Properties['channel'] -and $instState.channel) { [string]$instState.channel } else { 'stable' }
+    $channelFile = Join-Path $cfg.ManifestsFolder 'channels.json'
+    $channelManifest = Get-Content $channelFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $channelCfg = $channelManifest.$channel
+    if (-not $channelCfg) { throw "Unknown channel '$channel'" }
+    $comfyCfg = $channelCfg.comfyui
+    $repo = if ($comfyCfg -and $comfyCfg.PSObject.Properties['repo'] -and $comfyCfg.repo) { [string]$comfyCfg.repo } else { 'https://github.com/Comfy-Org/ComfyUI.git' }
+    $ref = if ($comfyCfg -and $comfyCfg.PSObject.Properties['ref'] -and $comfyCfg.ref) { [string]$comfyCfg.ref } else { 'master' }
+
+    $patchState = Get-ComfyPatchState -InstanceName $Context.InstanceName
+    $appliedPatches = @(Get-ComfyPatchStateEntries -State $patchState)
+    if ($appliedPatches.Count -gt 0) {
+        Write-Host ''
+        Write-Host "  Removing managed ComfyUI patches before source update..." -ForegroundColor Yellow
+        [array]::Reverse($appliedPatches)
+        foreach ($patch in $appliedPatches) {
+            $patchId = Get-ComfyPatchEntryId -Entry $patch
+            if ($patchId) {
+                Invoke-RemoveComfyPatch -PatchId $patchId -InstanceName $Context.InstanceName
+            }
+        }
+    }
+
+    $instanceFolder = if ($instState.PSObject.Properties['path'] -and $instState.path) {
+        [string]$instState.path
+    } else {
+        Join-Path $cfg.InstancesFolder $Context.InstanceName
+    }
+    $dirtyFiles = @(Get-RocmRollGitDirtyFiles -RepositoryPath $instanceFolder)
+    if ($dirtyFiles.Count -gt 0) {
+        $managedPatchFiles = @(Get-RocmRollComfyPatchTargetFiles)
+        $unmanagedDirty = @($dirtyFiles | Where-Object { $managedPatchFiles -notcontains $_ })
+        if ($unmanagedDirty.Count -gt 0) {
+            Write-Host ''
+            Write-Host '  ERROR  ComfyUI checkout has local changes outside managed patch files:' -ForegroundColor Red
+            foreach ($file in $unmanagedDirty) { Write-Host "    $file" -ForegroundColor Gray }
+            Write-Host ''
+            Write-Host '  Commit, stash, or remove those changes before updating.' -ForegroundColor DarkGray
+            Write-Host ''
+            throw 'ROCMROLL-CMD-SHOWN'
+        }
+
+        Write-Host ''
+        Write-Host '  ComfyUI checkout has leftover managed patch changes:' -ForegroundColor Yellow
+        foreach ($file in $dirtyFiles) { Write-Host "    $file" -ForegroundColor Gray }
+        $restore = Read-Host '  Restore these files from Git and continue? [y/N]'
+        if ($restore -notmatch '^[yY]') {
+            Write-Host '  Update cancelled.' -ForegroundColor Yellow
+            Write-Host ''
+            throw 'ROCMROLL-CMD-CANCELLED'
+        }
+        Restore-RocmRollGitFiles -RepositoryPath $instanceFolder -Paths $dirtyFiles
+    }
+
+    $updateResult = Invoke-UpdateComfyUIInstance -InstanceName $Context.InstanceName -Repo $repo -Ref $ref
+    Invoke-InstallComfyDeps -InstanceName $Context.InstanceName -EnvironmentName $envName
+    Invoke-ApplyExtraModelPaths -InstanceName $Context.InstanceName -Mode 'Update' | Out-Null
+
+    $stateFile = Get-StateFilePath -Type 'instance' -Name $Context.InstanceName
+    $stateHash = ConvertTo-StateHashtable -InputObject $instState
+    $stateHash['comfyui'] = @{
+        repo   = $repo
+        ref    = $ref
+        commit = [string]$updateResult.commit
+    }
+    $stateHash['updatedAt'] = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
+    Write-StateFile -Path $stateFile -State $stateHash
+
+    Write-Host ''
+    $applyPatches = Read-Host '  Apply ComfyUI patches after update? [Y/n]'
+    if ($applyPatches -notmatch '^[nN]') {
+        $envState = Get-EnvironmentState -Name $envName
+        $gfx = ''
+        if ($envState -and $envState.PSObject.Properties['gpu'] -and $envState.gpu -and $envState.gpu.PSObject.Properties['gfx']) {
+            $gfx = [string]$envState.gpu.gfx
+        }
+        Invoke-ApplyAllComfyPatches -InstanceName $Context.InstanceName -GfxOverride $gfx
+    } else {
+        Write-Host '  Skipped ComfyUI patches.' -ForegroundColor Yellow
+    }
+}
+
 function Invoke-RocmRollComfyUiCommand {
     param([Parameter(Mandatory)][object]$Context)
     Import-RocmRollCommandModules -ModulesDir $Context.ModulesDir -Names @(
@@ -776,95 +881,7 @@ function Invoke-RocmRollComfyUiCommand {
                 }
             }
         }
-        'update' {
-            if (-not $instState) {
-                Write-Host ''
-                Write-Host "  ERROR  Instance '$($Context.InstanceName)' state not found." -ForegroundColor Red
-                Write-Host ''
-                throw 'ROCMROLL-CMD-SHOWN'
-            }
-
-            $channel = if ($instState.PSObject.Properties['channel'] -and $instState.channel) { [string]$instState.channel } else { 'stable' }
-            $channelFile = Join-Path $cfg.ManifestsFolder 'channels.json'
-            $channelManifest = Get-Content $channelFile -Raw -Encoding UTF8 | ConvertFrom-Json
-            $channelCfg = $channelManifest.$channel
-            if (-not $channelCfg) { throw "Unknown channel '$channel'" }
-            $comfyCfg = $channelCfg.comfyui
-            $repo = if ($comfyCfg -and $comfyCfg.PSObject.Properties['repo'] -and $comfyCfg.repo) { [string]$comfyCfg.repo } else { 'https://github.com/Comfy-Org/ComfyUI.git' }
-            $ref = if ($comfyCfg -and $comfyCfg.PSObject.Properties['ref'] -and $comfyCfg.ref) { [string]$comfyCfg.ref } else { 'master' }
-
-            $patchState = Get-ComfyPatchState -InstanceName $Context.InstanceName
-            $appliedPatches = @(Get-ComfyPatchStateEntries -State $patchState)
-            if ($appliedPatches.Count -gt 0) {
-                Write-Host ''
-                Write-Host "  Removing managed ComfyUI patches before source update..." -ForegroundColor Yellow
-                [array]::Reverse($appliedPatches)
-                foreach ($patch in $appliedPatches) {
-                    $patchId = Get-ComfyPatchEntryId -Entry $patch
-                    if ($patchId) {
-                        Invoke-RemoveComfyPatch -PatchId $patchId -InstanceName $Context.InstanceName
-                    }
-                }
-            }
-
-            $instanceFolder = if ($instState.PSObject.Properties['path'] -and $instState.path) {
-                [string]$instState.path
-            } else {
-                Join-Path $cfg.InstancesFolder $Context.InstanceName
-            }
-            $dirtyFiles = @(Get-RocmRollGitDirtyFiles -RepositoryPath $instanceFolder)
-            if ($dirtyFiles.Count -gt 0) {
-                $managedPatchFiles = @(Get-RocmRollComfyPatchTargetFiles)
-                $unmanagedDirty = @($dirtyFiles | Where-Object { $managedPatchFiles -notcontains $_ })
-                if ($unmanagedDirty.Count -gt 0) {
-                    Write-Host ''
-                    Write-Host '  ERROR  ComfyUI checkout has local changes outside managed patch files:' -ForegroundColor Red
-                    foreach ($file in $unmanagedDirty) { Write-Host "    $file" -ForegroundColor Gray }
-                    Write-Host ''
-                    Write-Host '  Commit, stash, or remove those changes before updating.' -ForegroundColor DarkGray
-                    Write-Host ''
-                    throw 'ROCMROLL-CMD-SHOWN'
-                }
-
-                Write-Host ''
-                Write-Host '  ComfyUI checkout has leftover managed patch changes:' -ForegroundColor Yellow
-                foreach ($file in $dirtyFiles) { Write-Host "    $file" -ForegroundColor Gray }
-                $restore = Read-Host '  Restore these files from Git and continue? [y/N]'
-                if ($restore -notmatch '^[yY]') {
-                    Write-Host '  Update cancelled.' -ForegroundColor Yellow
-                    Write-Host ''
-                    throw 'ROCMROLL-CMD-CANCELLED'
-                }
-                Restore-RocmRollGitFiles -RepositoryPath $instanceFolder -Paths $dirtyFiles
-            }
-
-            $updateResult = Invoke-UpdateComfyUIInstance -InstanceName $Context.InstanceName -Repo $repo -Ref $ref
-            Invoke-InstallComfyDeps -InstanceName $Context.InstanceName -EnvironmentName $envName
-            Invoke-ApplyExtraModelPaths -InstanceName $Context.InstanceName -Mode 'Update' | Out-Null
-
-            $stateFile = Get-StateFilePath -Type 'instance' -Name $Context.InstanceName
-            $stateHash = ConvertTo-StateHashtable -InputObject $instState
-            $stateHash['comfyui'] = @{
-                repo   = $repo
-                ref    = $ref
-                commit = [string]$updateResult.commit
-            }
-            $stateHash['updatedAt'] = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
-            Write-StateFile -Path $stateFile -State $stateHash
-
-            Write-Host ''
-            $applyPatches = Read-Host '  Apply ComfyUI patches after update? [Y/n]'
-            if ($applyPatches -notmatch '^[nN]') {
-                $envState = Get-EnvironmentState -Name $envName
-                $gfx = ''
-                if ($envState -and $envState.PSObject.Properties['gpu'] -and $envState.gpu -and $envState.gpu.PSObject.Properties['gfx']) {
-                    $gfx = [string]$envState.gpu.gfx
-                }
-                Invoke-ApplyAllComfyPatches -InstanceName $Context.InstanceName -GfxOverride $gfx
-            } else {
-                Write-Host '  Skipped ComfyUI patches.' -ForegroundColor Yellow
-            }
-        }
+        'update' { Invoke-RocmRollComfyUiUpdate -Context $Context }
         default { Show-RocmRollHelp -Command 'comfyui' }
     }
 }
@@ -1190,6 +1207,10 @@ function Invoke-RocmRollProfileCommand {
 
             Invoke-GenerateLaunchers -InstanceName $Context.InstanceName -EnvironmentName $environment `
                 -GfxVersion $gfx -ProfileName $profileName -Channel $channel
+
+            # Remember an explicit choice so instance update/repair keep it; applying without
+            # --profile returns the instance to the channel default.
+            Set-InstanceExecutionProfile -Name $Context.InstanceName -ExecutionProfile $(if ($Context.ProfileName) { [string]$Context.ProfileName } else { '' })
 
             $existingDesktopId = if ($state.PSObject.Properties['comfyDesktopId'] -and $state.comfyDesktopId) { [string]$state.comfyDesktopId } else { '' }
             $desktopId = Register-ComfyDesktopInstance -InstanceName $Context.InstanceName `

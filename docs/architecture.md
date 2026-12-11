@@ -299,6 +299,7 @@ Both `index` and `multiArch` channels share the same surrounding behavior:
 - Preinstall `torchDependencies` from PyPI before using the ROCm/whl-multi-arch index (the `--index-url` call replaces PyPI as the default index).
 - A wheelhouse cache (`.cache\wheelhouse\<rocmIndex>\` for `index`, `.cache\wheelhouse\<multiArchChip>\` for `multiArch`) is added with `--find-links` when it contains wheels.
 - `allowTorchPreRelease` and `allowRocmPreRelease` can be controlled separately by channel.
+- Update and repair are separate code paths. `instance update` uses `RocmRoll.Update` (`Invoke-UpdateRocm`, `Invoke-UpdateEnvironment`) and `Invoke-FullInstall -IsUpdate -Upgrade`; it never calls `Invoke-RepairComponent`. Both end in `Invoke-InstallRocm`, where `-Upgrade` adds `pip install --upgrade` to the torch/torchvision/torchaudio step and bypasses the "already validates" shortcut, but only when the install plan is `floating` (`Test-RocmProfileFloating`: source `index` or `multiArch` and no `version`/`torchVersion`/`torchvisionVersion`/`torchaudioVersion` declared). Pinned channels (`stable`, direct URLs) keep the normal shortcut, so they change only when the pins in `channels.json` change. The `rocm[...]` step deliberately never gets `--upgrade`: torch pins an exact `rocm` build and upgrading it separately could leave the two out of step. `instance repair --rocm` runs `Invoke-InstallRocm -Force` without `-Upgrade`, so it reinstalls against the versions already present.
 
 `Test-RocmStateMatchesInstallPlan` treats a `multiArch` install as matching cached state only when both the channel's `rocmSource` *and* the resolved `rocmDeviceChip` are unchanged, so switching to a different exact GPU chip (e.g. moving an environment between two different RDNA 3 chips) correctly triggers reinstall even though the family-level `rocmIndex` didn't change.
 
@@ -408,7 +409,7 @@ Current `optional` nodes:
 
 Performance packages are defined in `source\manifests\package-profiles.json`. The full install applies the package profile chosen with `instance install --package-profile NAME` (default `rocmroll`; the choice is validated up front, recorded as `packageProfile` in instance state, and reused by later updates). The default profile currently contains:
 
-- `triton-windows==3.9.0.post30`
+- `triton-windows==3.8.0.post29`
 - `sageattention==1.0.6`
 - `bitsandbytes` from a release wheel URL, skipped on `gfx90X`, `gfx94X`, and `gfx950`
 - `flash-attn` from a release wheel URL

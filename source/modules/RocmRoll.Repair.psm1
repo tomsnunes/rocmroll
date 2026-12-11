@@ -328,4 +328,5 @@ function Invoke-RollbackPatch {
     Write-LogSuccess "Patch '$PatchId' rolled back." -Comp 'RocmRoll.Repair'
 }
 
-Export-ModuleMember -Function Invoke-RepairComponent, Invoke-RollbackPatch
+# Resolve-Repair*/Get-RepairRuntimeVersion are read-only GPU-state helpers also used by RocmRoll.Update.
+Export-ModuleMember -Function Invoke-RepairComponent, Invoke-RollbackPatch, Get-RepairRuntimeVersion, Resolve-RepairRocmIndex, Resolve-RepairMultiArchChip

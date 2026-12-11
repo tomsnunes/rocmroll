@@ -567,6 +567,7 @@ function Invoke-InstanceApply {
             $gfx = if ($launcherEnvState.PSObject.Properties['gpu'] -and $launcherEnvState.gpu -and $launcherEnvState.gpu.PSObject.Properties['gfx']) { [string]$launcherEnvState.gpu.gfx } else { $Definition.Gfx }
             Invoke-GenerateLaunchers -InstanceName $Definition.Name -EnvironmentName $launcherEnvName `
                 -GfxVersion $gfx -Channel $Definition.Channel -ProfileName $Definition.Profile
+            if ($Definition.Profile) { Set-InstanceExecutionProfile -Name $Definition.Name -ExecutionProfile ([string]$Definition.Profile) }
             $applied.Add($launcherAction) | Out-Null
         }
     }
