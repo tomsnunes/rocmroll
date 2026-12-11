@@ -24,6 +24,7 @@ Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Launcher.psm1')    -Global
 Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')       -Global
 Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Validation.psm1')  -Global
 Import-Module (Join-Path $PSScriptRoot 'RocmRoll.ComfyDesktop.psm1') -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Profiles.psm1')     -Global
 Import-Module (Join-Path $PSScriptRoot 'RocmRoll.ComfyPatch.psm1')  -Global
 
 function Get-CachedGpuForInstall {
@@ -264,6 +265,7 @@ function Invoke-FullInstall {
         $instanceFolder = Join-Path $cfg.InstancesFolder $InstanceName
         Set-InstanceState -Name $InstanceName -Path $instanceFolder -Channel $Channel `
             -Environment $envName -Status 'ready' -PackageProfile $PackageProfile -CustomNodeSet $CustomNodeSet `
+            -ExecutionProfile $ProfileName `
             -ComfyUI @{ repo=$channelCfg.comfyui.repo; ref=$channelCfg.comfyui.ref; commit=$cloneResult.commit } `
             -Paths @{
                 input  = $cfg.InputFolder
@@ -275,9 +277,17 @@ function Invoke-FullInstall {
         # Register (or update) in ComfyUI Desktop
         $instanceState = Get-InstanceState -Name $InstanceName
         $envState      = Get-EnvironmentState -Name $envName
+        # Keep the Desktop entry on the instance's chosen profile (explicit, or recorded earlier);
+        # with none chosen it keeps the built-in defaults, as before.
+        $desktopProfileName = Get-InstanceExecutionProfile -Name $InstanceName
+        $desktopProfileObject = $null
+        if ($desktopProfileName) {
+            try { $desktopProfileObject = Get-ProfileObject -Name $desktopProfileName -Config $cfg }
+            catch { Write-LogWarn "Profile '$desktopProfileName' could not be loaded for ComfyUI Desktop registration: $_" -Comp 'RocmRoll.Core' }
+        }
         $desktopId     = Register-ComfyDesktopInstance -InstanceName $InstanceName `
                             -InstanceState $instanceState -EnvironmentState $envState `
-                            -GfxFamily $gpu.gfx -ExistingId $existingDesktopId
+                            -GfxFamily $gpu.gfx -ExistingId $existingDesktopId -ProfileObject $desktopProfileObject
         if ($desktopId) {
             Set-InstanceComfyDesktopId -Name $InstanceName -ComfyDesktopId $desktopId
         }

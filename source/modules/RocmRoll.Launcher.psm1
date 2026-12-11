@@ -61,7 +61,21 @@ function Invoke-GenerateLaunchers {
         if ($indexProperty -and $indexProperty.Value) { $RocmIndex = [string]$indexProperty.Value }
     }
 
-    # Resolve default profile from channel manifest when not explicitly provided
+    # No explicit profile: reuse the one recorded for this instance (profile apply / install --profile)
+    # so update and repair don't reset it, as long as it still exists.
+    if (-not $ProfileName) {
+        $recordedProfile = Get-InstanceExecutionProfile -Name $InstanceName
+        if ($recordedProfile) {
+            try {
+                Get-ProfilePath -Name $recordedProfile -Config $cfg | Out-Null
+                $ProfileName = $recordedProfile
+            } catch {
+                Write-LogWarn "Recorded profile '$recordedProfile' for '$InstanceName' no longer exists; using the channel default." -Comp 'RocmRoll.Launcher'
+            }
+        }
+    }
+
+    # Resolve default profile from channel manifest when still not provided
     if (-not $ProfileName) {
         if ($chanObj -and $chanObj.defaultProfile) {
             $ProfileName = $chanObj.defaultProfile

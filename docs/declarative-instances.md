@@ -167,7 +167,7 @@ This reverse-engineers `overlays\rocm-stable\rocm-stable.yaml` from the instance
 - `spec.modelPaths.source` is `overlay` if `overlays\rocm-stable\instance\extra_model_paths.yaml` exists, otherwise `template`. `spec.customNodes.source`/`spec.requirements.source` follow the same rule against `overlays\rocm-stable\instance\custom_nodes.json` and `overlays\rocm-stable\environment\requirements.txt` respectively.
 - `spec.sharedWorkflows` is detected from whether `instances\rocm-stable\user\default\workflows` is actually a symlink.
 - `spec.paths.*` are filled in with the currently resolved workspace paths, so a plan right after import doesn't report a spurious paths mismatch.
-- `spec.profile` is always written as `""` (empty). The profile an instance was installed or launched with isn't persisted anywhere in instance state, so it can't be recovered - an empty profile resolves to the channel default, which is the closest safe guess. Set it explicitly if the instance is actually running a non-default profile.
+- `spec.profile` is written from the execution profile recorded in instance state (set by `profile apply` or `instance install --profile`). It is `""` (empty) when none was chosen explicitly, which resolves to the channel default. A profile passed only to `instance launch --profile` is a one-off override and is not recorded.
 - `spec.updatePolicy` is written with safe defaults (`allowDestructive: false`, `requirePlan: true`).
 
 `--output PATH` writes somewhere other than the default `overlays\<name>\<name>.yaml`; `--force` overwrites an existing definition file (import refuses to overwrite by default, same as any other file ROCmRoll doesn't want to silently clobber).

@@ -353,6 +353,8 @@ Omit `--profile` to apply the channel default:
 .\rocmroll.bat profile apply --instance rocm-stable
 ```
 
+The profile chosen with `instance install --profile` or `profile apply --profile` is recorded in the instance state (`executionProfile`), so `instance update` and `instance repair` keep it when they regenerate the launcher and the ComfyUI Desktop entry. `instance launch --profile` is a one-off override and is not recorded. If a recorded profile file no longer exists, ROCmRoll warns and uses the channel default.
+
 Profile JSON shape:
 
 ```json

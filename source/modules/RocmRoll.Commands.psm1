@@ -1208,6 +1208,10 @@ function Invoke-RocmRollProfileCommand {
             Invoke-GenerateLaunchers -InstanceName $Context.InstanceName -EnvironmentName $environment `
                 -GfxVersion $gfx -ProfileName $profileName -Channel $channel
 
+            # Remember an explicit choice so instance update/repair keep it; applying without
+            # --profile returns the instance to the channel default.
+            Set-InstanceExecutionProfile -Name $Context.InstanceName -ExecutionProfile $(if ($Context.ProfileName) { [string]$Context.ProfileName } else { '' })
+
             $existingDesktopId = if ($state.PSObject.Properties['comfyDesktopId'] -and $state.comfyDesktopId) { [string]$state.comfyDesktopId } else { '' }
             $desktopId = Register-ComfyDesktopInstance -InstanceName $Context.InstanceName `
                 -InstanceState $state -EnvironmentState $envState `
