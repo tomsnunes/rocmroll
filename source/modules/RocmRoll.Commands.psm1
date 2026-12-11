@@ -685,7 +685,8 @@ function Get-RocmRollGitDirtyFiles {
 
 function Get-RocmRollComfyPatchTargetFiles {
     $files = @()
-    foreach ($patch in @(Get-ComfyPatchList)) {
+    # -All: disabled or retired patches may have left changes behind, so include every definition.
+    foreach ($patch in @(Get-ComfyPatchList -All)) {
         $patchFiles = if ($patch -and $patch.PSObject.Properties['files']) { @($patch.files) } else { @() }
         foreach ($fileSpec in $patchFiles) {
             if ($fileSpec -and $fileSpec.PSObject.Properties['path'] -and $fileSpec.path) {

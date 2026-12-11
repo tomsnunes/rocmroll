@@ -1,0 +1,12 @@
+{
+  "description": "Registry of ComfyUI source patches. Only patches listed here with enabled=true are offered by 'patch list' and applied by install, update, repair and 'patch apply'. The patch definitions themselves live in source/patches/comfyui/<id>.json. Order here is the apply order.",
+  "patches": [
+    {
+      "id": "002-enable-pytorch-attention-vae-rdna4",
+      "enabled": true,
+      "minComfyUI": null,
+      "fixedIn": null,
+      "notes": "Optional gates: minComfyUI = first ComfyUI version the patch applies to; fixedIn = first ComfyUI version that already contains the change upstream (the patch is skipped from that version on). Versions are read from the instance's comfyui_version.py."
+    }
+  ]
+}
