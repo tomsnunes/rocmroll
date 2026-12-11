@@ -8,7 +8,7 @@
     "packages": [
       {
         "name": "triton-windows",
-        "version": "3.8.0.post29",
+        "version": "3.9.0.post30",
         "source": "pypi",
         "required": true
       },
@@ -55,7 +55,7 @@
         "source": "url",
         "url": "https://github.com/patientx/sageattention-autotune/releases/download/0908/sageattention-2.2.0-py3-none-any.whl",
         "required": true,
-        "patches": ["sageattention-zluda-rdna"]
+        "patches": [""]
       },
       {
         "name": "bitsandbytes",
@@ -84,7 +84,7 @@
     "packages": [
       {
         "name": "triton-windows",
-        "version": "3.8.0.post29",
+        "version": "3.9.0.post30",
         "source": "pypi",
         "required": true
       },
@@ -93,7 +93,7 @@
         "source": "url",
         "url": "https://github.com/0xDELUXA/SageAttention/releases/download/v2.2.0-windows-rocm.post1/sageattention-2.2.0+rocm7.13torch2.10.0andhigher-cp310-abi3-win_amd64.whl",
         "required": true,
-        "patches": ["sageattention-zluda-rdna"]
+        "patches": [""]
       },
       {
         "name": "bitsandbytes",

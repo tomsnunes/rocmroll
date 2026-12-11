@@ -7,16 +7,17 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')  -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')   -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Runtime.psm1') -Global
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')
+
 function Invoke-CreateEnvironment {
     param(
         [string]$Name,
         [string]$RuntimeVersion = '3.12.10',
         [switch]$Force
     )
-
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')  -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')   -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')
 
     $cfg       = Get-Config
     $envFolder = Join-Path $cfg.EnvironmentsFolder $Name
@@ -69,7 +70,6 @@ function Invoke-CreateEnvironment {
 
 function Get-EnvironmentPython {
     param([string]$Name)
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     return Join-Path $cfg.EnvironmentsFolder "$Name\python.exe"
 }
@@ -87,11 +87,6 @@ function Set-EnvironmentInstancePath {
         [string]$EnvironmentName,
         [string]$InstanceName
     )
-
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1')  -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Runtime.psm1') -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.State.psm1')   -Force -Global
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Logging.psm1')
 
     $cfg          = Get-Config
     $instanceState = Get-InstanceState -Name $InstanceName

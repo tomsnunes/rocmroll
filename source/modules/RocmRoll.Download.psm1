@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    RocmRoll.Download - Cached file downloads with checksum verification and resume.
+    RocmRoll.Download - Cached file downloads with checksum verification, resume, and retry.
 #>
 
 Set-StrictMode -Version Latest
@@ -48,10 +48,11 @@ function Invoke-CachedDownload {
 
     $destFile    = Get-CachedFilePath -Url $Url -DestFolder $DestFolder
     $partialFile = "$destFile.partial"
+    $fileName    = Split-Path $destFile -Leaf
 
     if (-not $Force -and (Test-Path $destFile)) {
         if (Test-FileIntegrity -FilePath $destFile -ExpectedSha256 $ExpectedSha256 -ExpectedSize $ExpectedSize) {
-            Write-LogInfo "Cache hit: $(Split-Path $destFile -Leaf)" -Comp 'RocmRoll.Download'
+            Write-LogInfo "Cache hit: $fileName" -Comp 'RocmRoll.Download'
             return $destFile
         }
         Write-LogWarn "Cached file failed integrity check, redownloading: $destFile" -Comp 'RocmRoll.Download'
@@ -59,44 +60,80 @@ function Invoke-CachedDownload {
     }
 
     Write-LogInfo "Downloading: $Url" -Comp 'RocmRoll.Download'
-    $start = Get-Date
-    $response = $null
-    $stream = $null
-    $fs = $null
 
-    try {
-        $wr = [System.Net.HttpWebRequest]::Create($Url)
-        $wr.UserAgent = 'ROCmRoll/1.0'
+    $overallStart = Get-Date
+    $maxAttempts  = 3
+    $attempt      = 0
+    $lastError    = $null
 
-        $resumeFrom = 0
-        if (Test-Path $partialFile) {
-            $resumeFrom = (Get-Item $partialFile).Length
-            if ($resumeFrom -gt 0) {
-                $wr.AddRange([long]$resumeFrom)
-                Write-LogDebug "Resuming from byte $resumeFrom" -Comp 'RocmRoll.Download'
-            }
+    while ($attempt -lt $maxAttempts) {
+        $attempt++
+        if ($attempt -gt 1) {
+            $delay = [math]::Pow(2, $attempt - 1)
+            Write-LogWarn "Retrying download (attempt $attempt/$maxAttempts) after ${delay}s..." -Comp 'RocmRoll.Download'
+            Start-Sleep -Seconds $delay
         }
 
-        $response = $wr.GetResponse()
-        $stream   = $response.GetResponseStream()
-        $fileMode = if ($resumeFrom -gt 0) { [System.IO.FileMode]::Append } else { [System.IO.FileMode]::Create }
-        $fs       = [System.IO.FileStream]::new($partialFile, $fileMode, [System.IO.FileAccess]::Write)
+        $response = $null
+        $stream   = $null
+        $fs       = $null
 
-        $buffer = New-Object byte[] 131072
-        $read   = 0
-        do {
-            $read = $stream.Read($buffer, 0, $buffer.Length)
-            if ($read -gt 0) { $fs.Write($buffer, 0, $read) }
-        } while ($read -gt 0)
+        try {
+            $wr                  = [System.Net.HttpWebRequest]::Create($Url)
+            $wr.UserAgent        = 'ROCmRoll/1.0'
+            $wr.ReadWriteTimeout = 300000
 
-        $fs.Close()
-        $stream.Close()
-        $response.Close()
-    } catch {
-        if ($null -ne $fs) { $fs.Close() }
-        if ($null -ne $stream) { $stream.Close() }
-        if ($null -ne $response) { $response.Close() }
-        throw "ROCMROLL-DOWNLOAD-001: Failed to download '$Url': $_"
+            $resumeFrom = 0
+            if (Test-Path $partialFile) {
+                $resumeFrom = (Get-Item $partialFile).Length
+                if ($resumeFrom -gt 0) {
+                    $wr.AddRange([long]$resumeFrom)
+                    Write-LogDebug "Resuming from byte $resumeFrom" -Comp 'RocmRoll.Download'
+                }
+            }
+
+            $response    = $wr.GetResponse()
+            $totalLength = $response.ContentLength
+            $stream      = $response.GetResponseStream()
+            $fileMode    = if ($resumeFrom -gt 0) { [System.IO.FileMode]::Append } else { [System.IO.FileMode]::Create }
+            $fs          = [System.IO.FileStream]::new($partialFile, $fileMode, [System.IO.FileAccess]::Write)
+
+            $buffer    = New-Object byte[] 131072
+            $read      = 0
+            $bytesRead = $resumeFrom
+            do {
+                $read = $stream.Read($buffer, 0, $buffer.Length)
+                if ($read -gt 0) {
+                    $fs.Write($buffer, 0, $read)
+                    $bytesRead += $read
+                    if ($totalLength -gt 0) {
+                        $totalBytes = $totalLength + $resumeFrom
+                        $pct = [int](($bytesRead / $totalBytes) * 100)
+                        Write-Progress -Activity "Downloading $fileName" `
+                            -Status "$([math]::Round($bytesRead/1MB,1)) MB / $([math]::Round($totalBytes/1MB,1)) MB" `
+                            -PercentComplete $pct
+                    }
+                }
+            } while ($read -gt 0)
+
+            try { $fs.Close() }       catch {} ; $fs       = $null
+            try { $stream.Close() }   catch {} ; $stream   = $null
+            try { $response.Close() } catch {} ; $response = $null
+            Write-Progress -Activity "Downloading $fileName" -Completed
+            $lastError = $null
+            break
+        } catch {
+            if ($null -ne $fs)       { try { $fs.Close()       } catch {} }
+            if ($null -ne $stream)   { try { $stream.Close()   } catch {} }
+            if ($null -ne $response) { try { $response.Close() } catch {} }
+            Write-Progress -Activity "Downloading $fileName" -Completed
+            $lastError = $_
+            Write-LogWarn "Download attempt $attempt failed: $lastError" -Comp 'RocmRoll.Download'
+        }
+    }
+
+    if ($lastError) {
+        throw "ROCMROLL-DOWNLOAD-001: Failed to download '$Url' after $maxAttempts attempts: $lastError"
     }
 
     if (-not (Test-FileIntegrity -FilePath $partialFile -ExpectedSha256 $ExpectedSha256 -ExpectedSize $ExpectedSize)) {
@@ -105,8 +142,8 @@ function Invoke-CachedDownload {
     }
 
     Move-Item -Path $partialFile -Destination $destFile -Force
-    $elapsed = ((Get-Date) - $start).TotalSeconds
-    Write-LogSuccess "Downloaded $(Split-Path $destFile -Leaf) in $([math]::Round($elapsed,1))s" -Comp 'RocmRoll.Download'
+    $elapsed = ((Get-Date) - $overallStart).TotalSeconds
+    Write-LogSuccess "Downloaded $fileName in $([math]::Round($elapsed,1))s" -Comp 'RocmRoll.Download'
     return $destFile
 }
 

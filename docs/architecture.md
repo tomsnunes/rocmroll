@@ -281,7 +281,7 @@ Channels live in `source\manifests\channels.json`.
 
 | Channel | ComfyUI ref | ROCm source | Default profile | Notes |
 | --- | --- | --- | --- | --- |
-| `stable` | `v0.39.0` | AMD ROCm 7.2.1 direct URLs | `stable` | Pinned release wheels tagged `cp312`; requires Python 3.12 |
+| `stable` | `v0.48.0` | AMD ROCm 7.2.1 direct URLs | `stable` | Pinned release wheels tagged `cp312`; requires Python 3.12 |
 | `preview` | `master` | `https://rocm.nightlies.amd.com/whl-multi-arch/` | `optimized` | Promoted multi-arch wheel index; GPU selection via pip extras, not a per-family URL |
 | `nightly` | `master` | `https://rocm.nightlies.amd.com/whl-staging-multi-arch/` | `optimized` | Staging multi-arch index; same mechanism as preview, more volatile |
 | `next` | `master` | `https://nightly.repo.amd.com/rocm/whl-next/` | `optimized` | AMD's newest multi-arch index; pre-release packages allowed, more volatile than nightly |
@@ -408,7 +408,7 @@ Current `optional` nodes:
 
 Performance packages are defined in `source\manifests\package-profiles.json`. The full install applies the package profile chosen with `instance install --package-profile NAME` (default `rocmroll`; the choice is validated up front, recorded as `packageProfile` in instance state, and reused by later updates). The default profile currently contains:
 
-- `triton-windows==3.8.0.post29`
+- `triton-windows==3.9.0.post30`
 - `sageattention==1.0.6`
 - `bitsandbytes` from a release wheel URL, skipped on `gfx90X`, `gfx94X`, and `gfx950`
 - `flash-attn` from a release wheel URL
@@ -420,11 +420,36 @@ Package patches live in `source\patches\sageattention\`. `RocmRoll.Packages` dow
 
 ComfyUI source patches live in `source\patches\comfyui\` as individual JSON files. `RocmRoll.ComfyPatch` applies them to instance checkouts, tracks per-instance state under `.state\patches\comfyui`, and backs up original files before editing.
 
+Which patches are available is controlled by the registry `source\manifests\comfyui-patches.json`, not by what happens to be in the patches folder. Only patches listed there with `enabled` not set to `false` are shown by `patch list` and applied by install, update, repair, and `patch apply`, in manifest order. A definition file that is not listed is ignored, and `patch apply --patch-id` on it fails with `ROCMROLL-CPATCH-007`. If the manifest file is missing, every definition file is treated as available (with a warning). A manifest that is not valid JSON is an error (`ROCMROLL-CPATCH-006`).
+
+```json
+{
+  "patches": [
+    {
+      "id": "002-enable-pytorch-attention-vae-rdna4",
+      "enabled": true,
+      "minComfyUI": null,
+      "fixedIn": null
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Must match the `id` of a file in `source\patches\comfyui\` |
+| `enabled` | `false` turns the patch off everywhere without deleting its definition (default `true`) |
+| `minComfyUI` | First ComfyUI version the patch applies to; older checkouts skip it |
+| `fixedIn` | First ComfyUI version that already contains the change upstream; that version and newer skip it |
+
+The version gates compare against the instance checkout's `comfyui_version.py` (falling back to the ref in instance state). If the version cannot be determined, the patch is not gated. `patch list --instance NAME` shows `[skipped]` with the reason for gated patches, and flags applied patches that are no longer enabled (`patch remove` still works for them because it restores from the stored backup).
+
+To retire a patch once ComfyUI has merged it, set `"fixedIn"` to the first release that contains it, or `"enabled": false`. Delete the definition file only when no instance can still need it. During `comfyui update`, files touched by any definition file, enabled or not, are treated as managed and restored from Git.
+
 Current ComfyUI patches:
 
 | Patch ID | Scope | Purpose |
 | --- | --- | --- |
-| `001-avoid-comfyui-crashes-dynamic-vram` | All GPUs | Comments out `STREAM_AIMDO_CAST_BUFFERS.clear()` to avoid a dynamic VRAM crash path |
 | `002-enable-pytorch-attention-vae-rdna4` | `gfx120X` | Enables PyTorch attention in VAE for RDNA 4 |
 
 Patch CLI:
@@ -433,8 +458,8 @@ Patch CLI:
 rocmroll patch list
 rocmroll patch list --instance rocm-stable
 rocmroll patch apply --instance rocm-stable
-rocmroll patch apply --instance rocm-stable --patch-id 001-avoid-comfyui-crashes-dynamic-vram
-rocmroll patch remove --instance rocm-stable --patch-id 001-avoid-comfyui-crashes-dynamic-vram
+rocmroll patch apply --instance rocm-stable --patch-id 002-enable-pytorch-attention-vae-rdna4
+rocmroll patch remove --instance rocm-stable --patch-id 002-enable-pytorch-attention-vae-rdna4
 ```
 
 Supported text operations are `comment-line`, `comment-block`, and `replace-text`.

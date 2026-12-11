@@ -8,6 +8,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Encoding.psm1')
+Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Global
 
 function ConvertTo-StateHashtable {
     param([object]$InputObject)
@@ -49,7 +50,6 @@ function Get-StateFilePath {
         [string]$Type,
         [string]$Name = ''
     )
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     switch ($Type) {
         'runtime'     { return Join-Path $cfg.RuntimeStateFolder "runtime-$Name.json" }
@@ -66,8 +66,7 @@ function Read-StateFile {
         $json = Get-Content -Path $Path -Raw -Encoding UTF8
         return $json | ConvertFrom-Json
     } catch {
-        Write-Warning "Failed to read state file '$Path': $_"
-        return $null
+        throw "ROCMROLL-STATE-003: Corrupt state file '$Path': $_"
     }
 }
 
@@ -81,14 +80,12 @@ function Write-StateFile {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
     $tmp = "$Path.tmp"
-    Write-RocmRollTextFile -Path $tmp -Content ($State | ConvertTo-Json -Depth 10)
+    Write-RocmRollTextFile -Path $tmp -Content (Format-RocmRollJson -Data $State)
     Move-Item -Path $tmp -Destination $Path -Force
 }
 
 function Get-RuntimeState {
     param([string]$Version)
-    $cfg = (Get-Module RocmRoll.Config | ForEach-Object { & { Get-Config } })
-    if (-not $cfg) { Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global }
     $cfg = Get-Config
     $path = Join-Path $cfg.RuntimeStateFolder "runtime-$Version.json"
     return Read-StateFile -Path $path
@@ -101,7 +98,6 @@ function Set-RuntimeState {
         [string]$Status = 'ready',
         [hashtable]$Source = @{}
     )
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $filePath = Join-Path $cfg.RuntimeStateFolder "runtime-$Version.json"
     $state = @{
@@ -117,7 +113,6 @@ function Set-RuntimeState {
 
 function Get-EnvironmentState {
     param([string]$Name)
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $path = Join-Path $cfg.EnvStateFolder "environment-$Name.json"
     return Read-StateFile -Path $path
@@ -132,7 +127,6 @@ function Set-EnvironmentState {
         [hashtable]$Gpu = @{},
         [hashtable]$Packages = @{}
     )
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $filePath = Join-Path $cfg.EnvStateFolder "environment-$Name.json"
     $state = @{
@@ -150,7 +144,6 @@ function Set-EnvironmentState {
 
 function Get-InstanceState {
     param([string]$Name)
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $path = Join-Path $cfg.InstanceStateFolder "instance-$Name.json"
     return Read-StateFile -Path $path
@@ -169,7 +162,6 @@ function Set-InstanceState {
         [string]$PackageProfile = '',
         [string]$CustomNodeSet = ''
     )
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $filePath = Join-Path $cfg.InstanceStateFolder "instance-$Name.json"
     $state = @{
@@ -213,7 +205,6 @@ function Set-InstanceComfyDesktopId {
         [string]$Name,
         [string]$ComfyDesktopId
     )
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg      = Get-Config
     $filePath = Join-Path $cfg.InstanceStateFolder "instance-$Name.json"
     $existing = Read-StateFile -Path $filePath
@@ -231,7 +222,6 @@ function Read-RocmRollInstanceStateHashtable {
     #>
     param([string]$Name)
 
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $filePath = Join-Path $cfg.InstanceStateFolder "instance-$Name.json"
     $existing = Read-StateFile -Path $filePath
@@ -314,7 +304,6 @@ function Set-InstanceLastPlan {
 }
 
 function Get-GlobalState {
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $path = Join-Path $cfg.StateFolder 'global.json'
     return Read-StateFile -Path $path
@@ -322,7 +311,6 @@ function Get-GlobalState {
 
 function Set-GlobalState {
     param([hashtable]$State)
-    Import-Module (Join-Path $PSScriptRoot 'RocmRoll.Config.psm1') -Force -Global
     $cfg = Get-Config
     $path = Join-Path $cfg.StateFolder 'global.json'
     Write-StateFile -Path $path -State $State

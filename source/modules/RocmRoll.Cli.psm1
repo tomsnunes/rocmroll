@@ -768,7 +768,7 @@ function Test-RocmRollProfileName {
         Write-Host "  ERROR  Unknown profile: '$ProfileName'" -ForegroundColor Red
         Write-Host "  Run 'rocmroll profile list' to see available profiles." -ForegroundColor DarkGray
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 }
 
@@ -788,7 +788,7 @@ function Test-RocmRollPackageProfileName {
         Write-Host "  ERROR  Unknown package profile: '$PackageProfileName'" -ForegroundColor Red
         Write-Host "  Available package profiles: $((Get-PackageProfileNames) -join ', ')" -ForegroundColor DarkGray
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 }
 
@@ -808,7 +808,7 @@ function Test-RocmRollCustomNodeSet {
         Write-Host "  ERROR  Unknown custom node set: '$CustomNodeSet'" -ForegroundColor Red
         Write-Host "  Available custom node sets: $((Get-CustomNodeSetNames) -join ', ')" -ForegroundColor DarkGray
         Write-Host ''
-        exit 1
+        throw 'ROCMROLL-CMD-SHOWN'
     }
 }
 
@@ -826,7 +826,7 @@ function Invoke-CliParseErrors {
     } else {
         Show-RocmRollHelp
     }
-    exit 1
+    throw 'ROCMROLL-CMD-SHOWN'
 }
 
 function Invoke-RocmRollCommand {

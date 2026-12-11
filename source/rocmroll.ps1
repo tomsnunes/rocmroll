@@ -31,6 +31,21 @@ $modulesDir = Join-Path $scriptRoot 'modules'
 
 Import-Module (Join-Path $modulesDir 'RocmRoll.Cli.psm1') -Force -Global
 
-$context = New-CliContext -Command $Command -RemainingArgs $RemainingArgs -ScriptRoot $scriptRoot
-Initialize-RocmRollCli -Context $context
-Invoke-RocmRollCommand -Context $context
+try {
+    $context = New-CliContext -Command $Command -RemainingArgs $RemainingArgs -ScriptRoot $scriptRoot
+    Initialize-RocmRollCli -Context $context
+    Invoke-RocmRollCommand -Context $context
+} catch {
+    $msg = $_.Exception.Message
+    if (-not $msg -or $msg -eq 'ROCMROLL-CMD-SHOWN') {
+        exit 1
+    }
+    if ($msg -eq 'ROCMROLL-CMD-CANCELLED') {
+        exit 0
+    }
+    $display = $msg -replace '^ROCMROLL-[A-Z]+-\d+:\s*', ''
+    Write-Host ''
+    Write-Host "  ERROR  $display" -ForegroundColor Red
+    Write-Host ''
+    exit 1
+}

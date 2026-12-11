@@ -4,6 +4,10 @@
     RocmRoll.ComfyPatch - Apply, track and remove text patches on ComfyUI instance files.
 
     ComfyUI patches are stored in source\patches\comfyui\ as individual JSON files.
+    Which of them are available is controlled by source\manifests\comfyui-patches.json:
+    only listed patches with enabled != false are offered or applied, in manifest order,
+    and optional minComfyUI / fixedIn gates skip a patch for ComfyUI versions that do not
+    need it (for example once the change has been merged upstream).
     Each patch targets files inside the ComfyUI checkout with named operations:
       comment-line  - comment out every line that contains a match string
       comment-block - comment out a function/block starting from a match string
@@ -63,10 +67,11 @@ function Get-ComfyPatchStatePath {
 # Patch manifest loading
 # ============================================================
 
-function Get-ComfyPatchList {
+function Get-ComfyPatchDefinitions {
     <#
     .SYNOPSIS
-        Returns all ComfyUI patch definitions sorted by filename.
+        Returns every patch definition file in source\patches\comfyui\ sorted by filename,
+        regardless of the patch manifest. Use Get-ComfyPatchList for the managed set.
     #>
     Import-ComfyPatchDeps
     $dir = Get-ComfyPatchesDir
@@ -82,19 +87,202 @@ function Get-ComfyPatchList {
     return $patches
 }
 
+function Get-ComfyPatchManifest {
+    <#
+    .SYNOPSIS
+        Reads source\manifests\comfyui-patches.json. Returns an object with:
+          Exists  - $false when the manifest file is absent
+          Entries - the manifest patch entries (always an array, possibly empty)
+        Throws ROCMROLL-CPATCH-006 when the file exists but is not valid JSON, because
+        silently ignoring a broken control file would apply every patch.
+    #>
+    Import-ComfyPatchDeps
+    $path = Join-Path $script:_ComfyCfg.ManifestsFolder 'comfyui-patches.json'
+    if (-not (Test-Path -LiteralPath $path)) {
+        return [PSCustomObject]@{ Exists = $false; Entries = [object[]]@() }
+    }
+    try {
+        $manifest = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        throw "ROCMROLL-CPATCH-006: comfyui-patches.json is not valid JSON ($path): $_"
+    }
+    $entries = @()
+    $prop = $manifest.PSObject.Properties['patches']
+    if ($prop -and $prop.Value) {
+        foreach ($e in @($prop.Value)) {
+            if ($e -and (Get-ComfyPatchEntryId -Entry $e)) { $entries += $e }
+        }
+    }
+    return [PSCustomObject]@{ Exists = $true; Entries = [object[]]$entries }
+}
+
+function Get-ComfyPatchManifestField {
+    param([object]$Entry, [Parameter(Mandatory)][string]$Name)
+    if (-not $Entry) { return $null }
+    $prop = $Entry.PSObject.Properties[$Name]
+    if ($prop -and $null -ne $prop.Value -and "$($prop.Value)" -ne '') { return $prop.Value }
+    return $null
+}
+
+function Test-ComfyPatchManifestEntryEnabled {
+    param([object]$Entry)
+    $enabled = Get-ComfyPatchManifestField -Entry $Entry -Name 'enabled'
+    if ($null -eq $enabled) { return $true }
+    return [bool]$enabled
+}
+
+function Get-ComfyPatchList {
+    <#
+    .SYNOPSIS
+        Returns the ComfyUI patch definitions that are available, in manifest order.
+        A patch is available when comfyui-patches.json lists it with enabled != false and a
+        definition file exists for it. Definition files that are not listed are ignored.
+        If the manifest file does not exist, every definition file is returned (legacy
+        behaviour). -All bypasses the manifest and returns every definition file.
+    #>
+    param([switch]$All)
+    Import-ComfyPatchDeps
+    $definitions = @(Get-ComfyPatchDefinitions)
+    if ($All) { return $definitions }
+
+    $manifest = Get-ComfyPatchManifest
+    if (-not $manifest.Exists) {
+        Write-LogWarn "comfyui-patches.json not found - treating every file in source/patches/comfyui/ as available" -Comp 'RocmRoll.ComfyPatch'
+        return $definitions
+    }
+
+    $result = @()
+    foreach ($entry in @($manifest.Entries)) {
+        if (-not (Test-ComfyPatchManifestEntryEnabled -Entry $entry)) { continue }
+        $id  = Get-ComfyPatchEntryId -Entry $entry
+        $def = $definitions | Where-Object { (Get-ComfyPatchEntryId -Entry $_) -eq $id } | Select-Object -First 1
+        if (-not $def) {
+            Write-LogWarn "comfyui-patches.json lists '$id' but source/patches/comfyui/ has no definition with that id - skipping" -Comp 'RocmRoll.ComfyPatch'
+            continue
+        }
+        $result += $def
+    }
+    return $result
+}
+
+function Get-ComfyPatchManifestEntry {
+    <#
+    .SYNOPSIS
+        Returns the manifest entry for a patch id, or $null when there is no manifest or
+        the id is not listed.
+    #>
+    param([Parameter(Mandatory)][string]$PatchId)
+    $manifest = Get-ComfyPatchManifest
+    if (-not $manifest.Exists) { return $null }
+    return ($manifest.Entries | Where-Object { (Get-ComfyPatchEntryId -Entry $_) -eq $PatchId } | Select-Object -First 1)
+}
+
 function Get-ComfyPatchObject {
     <#
     .SYNOPSIS
-        Returns a single patch definition by ID. Throws if not found.
+        Returns a single available patch definition by ID. Throws if the patch is unknown,
+        or if it exists but is not enabled in comfyui-patches.json.
     #>
     param([Parameter(Mandatory)][string]$PatchId)
     Import-ComfyPatchDeps
     $patches = @(Get-ComfyPatchList)
     $patch = $patches | Where-Object { (Get-ComfyPatchEntryId -Entry $_) -eq $PatchId } | Select-Object -First 1
     if (-not $patch) {
+        $known = @(Get-ComfyPatchList -All) | Where-Object { (Get-ComfyPatchEntryId -Entry $_) -eq $PatchId } | Select-Object -First 1
+        if ($known) {
+            throw "ROCMROLL-CPATCH-007: ComfyUI patch '$PatchId' exists but is not enabled in source/manifests/comfyui-patches.json"
+        }
         throw "ROCMROLL-CPATCH-001: ComfyUI patch '$PatchId' not found in source/patches/comfyui/"
     }
     return $patch
+}
+
+# ============================================================
+# ComfyUI version gating
+# ============================================================
+
+function ConvertTo-ComfyVersion {
+    <#
+    .SYNOPSIS
+        Parses '0.48.0', 'v0.48.0' or '0.48' into [version]. Returns $null for anything
+        else (branch names, commit hashes).
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    if ($Text -match '^\s*v?(\d+)\.(\d+)(?:\.(\d+))?') {
+        $build = 0
+        if ($Matches.ContainsKey(3)) { $build = [int]$Matches[3] }
+        return [version]::new([int]$Matches[1], [int]$Matches[2], $build)
+    }
+    return $null
+}
+
+function Get-ComfyUIInstanceVersion {
+    <#
+    .SYNOPSIS
+        Returns the ComfyUI version of an instance checkout as [version], or $null when it
+        cannot be determined. Reads comfyui_version.py from the checkout (works for tags,
+        master and pinned commits alike) and falls back to the ref recorded in instance state.
+    #>
+    param([Parameter(Mandatory)][string]$InstanceName)
+    Import-ComfyPatchDeps
+
+    $versionFile = Join-Path (Join-Path $script:_ComfyCfg.InstancesFolder $InstanceName) 'comfyui_version.py'
+    if (Test-Path -LiteralPath $versionFile) {
+        $text = Get-Content -LiteralPath $versionFile -Raw -Encoding UTF8
+        if ($text -match '__version__\s*=\s*["'']([^"'']+)["'']') {
+            $v = ConvertTo-ComfyVersion -Text $Matches[1]
+            if ($v) { return $v }
+        }
+    }
+
+    try {
+        $instState = Get-InstanceState -Name $InstanceName
+        if ($instState) {
+            $comfyProp = $instState.PSObject.Properties['comfyui']
+            if ($comfyProp -and $comfyProp.Value) {
+                $refProp = $comfyProp.Value.PSObject.Properties['ref']
+                if ($refProp -and $refProp.Value) { return (ConvertTo-ComfyVersion -Text ([string]$refProp.Value)) }
+            }
+        }
+    } catch {
+        Write-LogWarn "Could not read instance state for '$InstanceName' while detecting ComfyUI version: $_" -Comp 'RocmRoll.ComfyPatch'
+    }
+    return $null
+}
+
+function Get-ComfyPatchSkipReason {
+    <#
+    .SYNOPSIS
+        Returns a human-readable reason when the manifest's version gates (minComfyUI /
+        fixedIn) exclude this patch for the instance's ComfyUI version, else ''.
+        An undeterminable ComfyUI version never excludes a patch.
+    #>
+    param(
+        [Parameter(Mandatory)][object]$Patch,
+        [Parameter(Mandatory)][string]$InstanceName
+    )
+    $entry = Get-ComfyPatchManifestEntry -PatchId (Get-ComfyPatchEntryId -Entry $Patch)
+    $minText   = Get-ComfyPatchManifestField -Entry $entry -Name 'minComfyUI'
+    $fixedText = Get-ComfyPatchManifestField -Entry $entry -Name 'fixedIn'
+    if ($null -eq $minText -and $null -eq $fixedText) { return '' }
+
+    $current = Get-ComfyUIInstanceVersion -InstanceName $InstanceName
+    if (-not $current) { return '' }
+
+    if ($null -ne $minText) {
+        $min = ConvertTo-ComfyVersion -Text ([string]$minText)
+        if ($min -and $current -lt $min) {
+            return "ComfyUI $current is older than minComfyUI $min"
+        }
+    }
+    if ($null -ne $fixedText) {
+        $fixed = ConvertTo-ComfyVersion -Text ([string]$fixedText)
+        if ($fixed -and $current -ge $fixed) {
+            return "ComfyUI $current already includes this change upstream (fixedIn $fixed)"
+        }
+    }
+    return ''
 }
 
 # ============================================================
@@ -381,7 +569,14 @@ function Invoke-ApplyComfyPatch {
     if (-not (Test-Path $instanceFolder)) {
         throw "ROCMROLL-CPATCH-003: ComfyUI instance folder not found for '$InstanceName': $instanceFolder"
     }
-    $backupRoot     = Join-Path (Get-ComfyPatchStateDir) "$InstanceName\$PatchId"
+
+    $skipReason = Get-ComfyPatchSkipReason -Patch $patch -InstanceName $InstanceName
+    if ($skipReason) {
+        Write-LogInfo "Patch '$PatchId' skipped for '$InstanceName': $skipReason" -Comp 'RocmRoll.ComfyPatch'
+        return $false
+    }
+
+    $backupRoot     =Join-Path (Get-ComfyPatchStateDir) "$InstanceName\$PatchId"
     if (-not (Test-Path $backupRoot)) {
         New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
     }
@@ -547,9 +742,17 @@ function Show-ComfyPatchList {
     Import-ComfyPatchDeps
 
     $patches = @(Get-ComfyPatchList)
-    if (-not $patches -or $patches.Count -eq 0) {
+    $allDefs = @(Get-ComfyPatchList -All)
+    $availableIds = @($patches | ForEach-Object { Get-ComfyPatchEntryId -Entry $_ })
+    $unavailable  = @($allDefs | Where-Object { $availableIds -notcontains (Get-ComfyPatchEntryId -Entry $_) })
+
+    if ($patches.Count -eq 0 -and $unavailable.Count -eq 0) {
         Write-Host "No ComfyUI patches defined in source/patches/comfyui/"
         return
+    }
+    if ($patches.Count -eq 0) {
+        Write-Host "No ComfyUI patches are enabled in source/manifests/comfyui-patches.json" -ForegroundColor Yellow
+        Write-Host ''
     }
 
     if ($InstanceName) {
@@ -558,13 +761,21 @@ function Show-ComfyPatchList {
         Write-Host "ComfyUI patches for instance '$InstanceName':" -ForegroundColor Cyan
         Write-Host ''
         foreach ($p in $patches) {
-            $isApplied = $appliedIds -contains $p.id
-            $status    = if ($isApplied) { '[applied]' } else { '[pending]' }
-            $color     = if ($isApplied) { 'Green' }     else { 'Yellow' }
-            $arch      = if ($p.architectures -is [string]) { $p.architectures } else { ($p.architectures -join ', ') }
+            $isApplied  = $appliedIds -contains $p.id
+            $skipReason = if ($isApplied) { '' } else { Get-ComfyPatchSkipReason -Patch $p -InstanceName $InstanceName }
+            $status     = if ($isApplied) { '[applied]' } elseif ($skipReason) { '[skipped]' } else { '[pending]' }
+            $color      = if ($isApplied) { 'Green' } elseif ($skipReason) { 'DarkGray' } else { 'Yellow' }
+            $arch       = if ($p.architectures -is [string]) { $p.architectures } else { ($p.architectures -join ', ') }
             Write-Host ("  {0,-11} {1}" -f $status, $p.id) -ForegroundColor $color
             Write-Host ("               {0}" -f $p.title)
             Write-Host ("               arch: {0}" -f $arch)
+            if ($skipReason) { Write-Host ("               reason: {0}" -f $skipReason) }
+            Write-Host ''
+        }
+        $orphans = @($appliedIds | Where-Object { $availableIds -notcontains $_ })
+        foreach ($orphanId in $orphans) {
+            Write-Host ("  {0,-11} {1}" -f '[applied]', $orphanId) -ForegroundColor DarkYellow
+            Write-Host "               no longer enabled in comfyui-patches.json; 'patch remove --patch-id $orphanId' restores the backed-up files"
             Write-Host ''
         }
     } else {
@@ -579,6 +790,14 @@ function Show-ComfyPatchList {
             Write-Host ''
         }
     }
+
+    if ($unavailable.Count -gt 0) {
+        Write-Host "Not enabled in comfyui-patches.json (ignored):" -ForegroundColor DarkGray
+        foreach ($p in $unavailable) {
+            Write-Host ("  {0}" -f (Get-ComfyPatchEntryId -Entry $p)) -ForegroundColor DarkGray
+        }
+        Write-Host ''
+    }
 }
 
 # ============================================================
@@ -586,7 +805,8 @@ function Show-ComfyPatchList {
 # ============================================================
 
 Export-ModuleMember -Function `
-    Get-ComfyPatchList, Get-ComfyPatchObject, `
+    Get-ComfyPatchList, Get-ComfyPatchObject, Get-ComfyPatchManifest, `
+    Get-ComfyUIInstanceVersion, Get-ComfyPatchSkipReason, `
     Get-ComfyPatchState, Set-ComfyPatchState, `
     Get-ComfyPatchEntryId, Get-ComfyPatchStateEntries, `
     Test-ComfyPatchApplicable, `
